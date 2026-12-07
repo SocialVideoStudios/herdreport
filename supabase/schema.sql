@@ -259,3 +259,28 @@ begin
   return r;
 end $$;
 grant execute on function public.request_refund(uuid, text) to authenticated;
+
+-- Card payments through Stripe -------------------------------------------------
+-- The Stripe secret key is kept in a private schema that the website's browser key
+-- cannot read. Only the server functions in supabase/functions use it.
+create schema if not exists private;
+revoke all on schema private from anon, authenticated;
+create table if not exists private.stripe_config (
+  id int primary key default 1 check (id = 1),
+  secret_key text not null,
+  webhook_id text,
+  webhook_secret text,
+  account_id text,
+  mode text,
+  updated_at timestamptz default now()
+);
+revoke all on private.stripe_config from anon, authenticated;
+grant usage on schema private to service_role;
+grant all on private.stripe_config to service_role;
+
+alter table public.bookings add column if not exists stripe_session_id text;
+alter table public.bookings add column if not exists stripe_payment_intent text;
+alter table public.bookings add column if not exists paid_at timestamptz;
+
+-- Payment status shown in the admin (never contains secrets).
+insert into public.settings (key, value) values ('payments', '{"connected": false}') on conflict (key) do nothing;

@@ -51,3 +51,27 @@ A GitHub Action (`.github/workflows/update-stats.yml`) runs `scripts/update-stat
 - Run it any time: GitHub → **Actions** → **Update audience stats** → **Run workflow**.
 - If a platform blocks the lookup, the last known number stays on the site; the job log shows `keep` for that platform.
 - For exact YouTube numbers, add a free YouTube Data API key as a repository secret named `YT_API_KEY`.
+
+## Card payments (Stripe)
+
+Scott connects Stripe himself from **Admin → Settings → Card payments**: he pastes his
+Publishable key and Secret key from Stripe → Developers → API keys and clicks **Connect Stripe**.
+
+How it stays safe:
+- The secret key is sent once to the `stripe-connect` server function, checked with Stripe,
+  and stored in `private.stripe_config`, which the website's browser key can't read.
+- Connecting also creates the Stripe webhook automatically, so paid orders mark themselves paid.
+- Prices for checkout are read from the database on the server, never trusted from the browser.
+
+One-time setup when the site goes live (after the Supabase project exists and `supabase/schema.sql` has run):
+
+```bash
+supabase link --project-ref <your-project-ref>
+supabase functions deploy stripe-connect create-checkout stripe-refund
+supabase functions deploy stripe-webhook --no-verify-jwt
+```
+
+Flow: cart → Stripe Checkout page → back to the client dashboard (`account.html?paid=1`).
+Approved custom quotes are paid the same way from the client dashboard. "Mark refunded" in the
+admin sends the refund (order total minus the $50 fee) back to the card through Stripe.
+In demo mode (no Supabase keys) the Connect button only checks the key format and nothing is charged.

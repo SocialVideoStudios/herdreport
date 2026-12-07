@@ -187,6 +187,7 @@ async function home(){
  <main class="amain">
   <div class="ah"><div><h1>Hi, ${esc((me.contact_name||'').split(' ')[0]||'there')}</h1><span class="soft">${esc(me.company||'')}</span></div>
    <div class="btns"><a class="btn solid" href="advertise.html#shop">Book ads</a><a class="btn" href="index.html#store">Shop hats</a></div></div>
+  ${qs.has('paid')?'<div class="card" style="border-color:var(--ok);margin-bottom:12px"><b>Payment received.</b> Thanks! Your order will show as paid here in a moment.</div>':qs.has('canceled')?'<div class="card" style="margin-bottom:12px"><b>Payment not finished.</b> Nothing was charged. You can pay any time from this page.</div>':''}
   <div class="kpis">
    <div class="kpi"><div class="v">${airs.length}</div><div class="l">Upcoming airings</div></div>
    <div class="kpi"><div class="v">${airs[0]?shortDate(airs[0].d):'—'}</div><div class="l">Next air date</div></div>

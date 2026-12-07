@@ -124,7 +124,7 @@ td .who{font-weight:600}td .sub{color:var(--soft);font-size:12.5px}
 {
 const {API,LIVE,esc,money,fmtDate,shortDate,upcoming,SLOTS,PLACE,STATUS,TAKEN}=HR;
 const app=document.getElementById('app');
-let me=null,pkgs=[],st=null,all=[],guests=[],msgs=[],revs=[],tab=location.hash.slice(1)||'home';
+let me=null,pay={connected:false},pkgs=[],st=null,all=[],guests=[],msgs=[],revs=[],tab=location.hash.slice(1)||'home';
 const pkgName=id=>(pkgs.find(p=>p.id===id)||{}).name||id;
 const title=b=>b.kind==='store'?'Hat order':b.kind==='ad'?(PLACE[b.placement]||'Episode ad')+' ad':pkgName(b.package_id);
 const co=b=>b.client?.company||b.client?.email||'Unknown client';
@@ -136,7 +136,7 @@ async function start(){
   document.getElementById('out').onclick=async()=>{await API.signOut();location.reload()};return}
  await load();shell();
 }
-async function load(){[pkgs,st,all,guests]=await Promise.all([API.packages(),API.settings(),API.allBookings(),API.guests()]);msgs=await API.messages();revs=await API.reviews()}
+async function load(){[pkgs,st,all,guests]=await Promise.all([API.packages(),API.settings(),API.allBookings(),API.guests()]);msgs=await API.messages();revs=await API.reviews();pay=await API.payments()}
 
 function login(){
  app.innerHTML=`<div class="alogin" style="text-align:center"><p><img src="logo.png" alt="Herd Report" style="height:64px" class="lt"></p>
@@ -173,7 +173,9 @@ function detail(b){
  if(b.kind==='store')return String(b.notes||'').split('\n').filter(l=>!l.startsWith('Ship to')).join(', ');
  return b.sale_date?`Event ${fmtDate(b.sale_date)}`:'Merch';
 }
-async function setStatus(id,status){await API.updateBooking(id,{status});await refresh()}
+async function setStatus(id,status){
+ if(status==='refunded'){try{await API.refundBooking(id)}catch(x){alert(x.message);return}}
+ else await API.updateBooking(id,{status});await refresh()}
 
 /* ---------- home: a widget for every section ---------- */
 function home(){
@@ -213,7 +215,7 @@ function home(){
  const cl={};all.forEach(b=>{const k=b.client_id;cl[k]=cl[k]||{n:co(b),t:0,c:0};cl[k].c++;if(['paid','live','completed'].includes(b.status))cl[k].t+=Number(b.amount)||0});
  const top=Object.values(cl).sort((a,b)=>b.t-a.t).slice(0,4);
  const cliW=W('clients','Clients',`${Object.keys(cl).length} with orders`,top.length?top.map(c=>row(`<b>${esc(c.n)}</b>${sub(c.c+' order'+(c.c>1?'s':''))}`,money(c.t))).join(''):none('No clients yet.'));
- const setW=W('settings','Ad prices',`Episodes release ${['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'][st.releaseDay??1]}`,SLOTS.map(k=>row(PLACE[k],money(st.rates[k]))).join(''));
+ const setW=W('settings','Ad prices',`Episodes release ${['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'][st.releaseDay??1]}`,SLOTS.map(k=>row(PLACE[k],money(st.rates[k]))).join('')+row('<b>Card payments</b>',pay.connected?`<span class="pill st-paid">Stripe ${pay.mode==='test'?'test':'connected'}</span>`:'<span class="pill st-pending">Not connected</span>',pay.connected?'':'<button class="btn sm solid" data-go="settings">Connect Stripe</button>'));
  const todo=adQ.length+toShip.length+gNew.length+mNew.length+rNew.length;
  pane.innerHTML=`<div class="ah"><h1>Good ${new Date().getHours()<12?'morning':new Date().getHours()<17?'afternoon':'evening'}, ${esc((me.contact_name||'Scott').split(' ')[0])}</h1><span class="soft">${todo?`<b style="color:var(--red2)">${todo} thing${todo>1?'s':''} need you</b> · `:'All caught up · '}${new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span></div>
   <div class="wgrid">${adW}${hatW}${revW}${calW}${guestW}${msgW}${cliW}${setW}</div>`;
@@ -406,10 +408,39 @@ function packages(){
   const m=f.querySelector('.okmsg');try{await API.savePackage(np);Object.assign(p,np);m.textContent='Saved.'}catch(x){m.textContent=x.message}}));
 }
 
+/* ---------- card payments (Stripe) ---------- */
+function payCard(){
+ if(pay.connected)return `<div class="card" id="payc"><h3 style="display:flex;justify-content:space-between;gap:10px;align-items:center">Card payments <span class="pill st-paid">Connected</span></h3>
+  <table><tbody>
+   <tr><td class="soft">Stripe account</td><td><b>${esc(pay.account_name||'Stripe')}</b></td></tr>
+   <tr><td class="soft">Mode</td><td>${pay.mode==='live'?'<b>Live</b> · real cards are charged':'<b>Test</b> · use Stripe test cards, nothing is charged'}</td></tr>
+   <tr><td class="soft">Secret key</td><td>${esc(pay.key_hint||'saved')} · stored on the server, never in the browser</td></tr>
+   <tr><td class="soft">Connected</td><td>${pay.connected_at?fmtDate(String(pay.connected_at).slice(0,10)):''}</td></tr></tbody></table>
+  ${pay.charges_enabled===false?'<p class="err">Stripe says this account can\'t take payments yet. Finish setting it up in Stripe.</p>':''}
+  ${pay.preview?'<p class="hint">Preview: on the live site this checks your keys with Stripe and turns on card checkout. Nothing is charged in this demo.</p>':''}
+  <div class="btns" style="margin-top:12px"><a class="btn sm" href="https://dashboard.stripe.com/${pay.mode==='test'?'test/':''}payments" target="_blank" rel="noopener">Open Stripe dashboard</a><button class="btn sm" id="payRe" type="button">Change keys</button><button class="btn sm" id="payOff" type="button">Disconnect</button></div><p class="err" id="payErr"></p></div>`;
+ return `<form class="card" id="payc" novalidate><h3 style="display:flex;justify-content:space-between;gap:10px;align-items:center">Card payments <span class="pill st-pending">Not connected</span></h3>
+  <p style="margin:0 0 12px">Connect Stripe so customers pay by card when they buy hats and ad spots. Money goes straight to your Stripe account.</p>
+  <ol style="margin:0 0 14px;padding-left:20px;line-height:1.7"><li>Open <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noopener">Stripe → Developers → API keys</a> (sign in or create a free Stripe account).</li>
+   <li>Copy the <b>Publishable key</b> and the <b>Secret key</b> and paste them below.</li></ol>
+  <div class="field"><label for="pk">Publishable key</label><input id="pk" placeholder="pk_live_…" autocomplete="off" spellcheck="false"></div>
+  <div class="field"><label for="sk">Secret key</label><input id="sk" type="password" placeholder="sk_live_…" autocomplete="off" spellcheck="false"><div class="hint">Sent once to a private server function and stored there. It's never saved in the website or your browser. Test keys (pk_test_ / sk_test_) work too for a trial run.</div></div>
+  <div class="btns"><button class="btn solid" type="submit" id="payGo">Connect Stripe</button>${pay.connecting?'':''}</div><p class="err" id="payErr"></p></form>`;
+}
+function wirePay(){
+ const f=document.getElementById('payc'),err=()=>document.getElementById('payErr');
+ if(!pay.connected){f.addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('payGo');b.disabled=true;b.textContent='Checking with Stripe…';err().textContent='';
+   try{pay=await API.connectStripe({publishable_key:document.getElementById('pk').value,secret_key:document.getElementById('sk').value});document.getElementById('sk').value='';settings()}
+   catch(x){err().textContent=x.message;b.disabled=false;b.textContent='Connect Stripe'}});return}
+ document.getElementById('payRe').onclick=()=>{pay={...pay,connected:false};settings()};
+ document.getElementById('payOff').onclick=async()=>{if(!confirm('Disconnect Stripe? Customers won\'t be able to pay by card until you connect again.'))return;
+  try{pay=await API.disconnectStripe();settings()}catch(x){err().textContent=x.message}};
+}
+
 /* ---------- settings ---------- */
 function settings(){
  const pane=document.getElementById('sub');const s=st;const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
- pane.innerHTML=`<form class="set" id="sf" novalidate style="max-width:860px">
+ pane.innerHTML=`<div class="set" style="max-width:860px;margin-bottom:12px">${payCard()}</div><form class="set" id="sf" novalidate style="max-width:860px">
   <div class="card"><h3>Episode ad prices</h3><div class="row2">
    ${SLOTS.map(k=>`<div class="field"><label for="r-${k}">${PLACE[k]} ($ per episode)</label><input id="r-${k}" type="number" min="0" inputmode="numeric" value="${s.rates[k]}"></div>`).join('')}</div></div>
   <div class="card"><h3>Release schedule</h3>
@@ -421,6 +452,7 @@ function settings(){
    <div class="field"><label for="sfw">Social followers</label><input id="sfw" value="${esc(s.stats?.followers||'')}"></div></div></div>
   <div class="btns" style="margin-top:20px;align-items:center"><button class="btn solid" type="submit">Save settings</button><span class="okmsg" id="sok"></span>
 </div></form>`;
+ wirePay();
  const n=id=>Number(document.getElementById(id).value)||0;
  document.getElementById('sf').addEventListener('submit',async e=>{e.preventDefault();
   const ns={...s,rates:Object.fromEntries(SLOTS.map(k=>[k,n('r-'+k)])),releaseDay:n('rd'),weeksAhead:Math.min(52,Math.max(4,n('wa'))),

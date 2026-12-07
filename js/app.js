@@ -99,6 +99,16 @@ const Demo={
  async requestRefund(id,reason){const d=db();const b=d.bookings.find(b=>b.id===id&&b.client_id===d.session);if(!b||!['paid','live'].includes(b.status))return fail('This order can\'t be refunded online. Contact Scott.');
   b.status='refund_requested';b.refund={reason:reason||'',requested_at:new Date().toISOString(),amount:Math.max(0,Number(b.amount||0)-REFUND_FEE)};put();return wait(structuredClone(b))},
  async changePassword(pw){const d=db();const u=d.users.find(u=>u.id===d.session);u.pw=pw;put();return wait()},
+ async payments(){return wait(structuredClone(db().payments||{connected:false}))},
+ async connectStripe(k){const pk=String(k.publishable_key||'').trim(),sk=String(k.secret_key||'').trim();
+  if(!/^pk_(test|live)_[A-Za-z0-9]{10,}$/.test(pk))return fail('That publishable key should start with pk_live_ or pk_test_.');
+  if(!/^(sk|rk)_(test|live)_[A-Za-z0-9]{10,}$/.test(sk))return fail('That secret key should start with sk_live_, sk_test_ or rk_live_.');
+  const mode=sk.includes('_live_')?'live':'test';if(!pk.includes('_'+mode+'_'))return fail('Your two keys are from different modes. Use both live keys or both test keys.');
+  const d=db();d.payments={connected:true,mode,account_name:'Herd Report',publishable_key:pk,key_hint:'…'+sk.slice(-4),connected_at:new Date().toISOString(),preview:true};put();return wait(structuredClone(d.payments))},
+ async disconnectStripe(){const d=db();d.payments={connected:false};put();return wait(d.payments)},
+ async refundBooking(id){const d=db();const b=d.bookings.find(x=>x.id===id);if(!b)return fail('Order not found.');
+  const amt=b.refund?.amount??Math.max(0,Number(b.amount||0)-REFUND_FEE);b.status='refunded';b.refund={...(b.refund||{}),amount:amt,refunded_at:new Date().toISOString(),via:d.payments?.connected?'stripe':'manual'};put();return wait(structuredClone(b))},
+ async checkout(){return fail('Card payment opens on Stripe once the site is live.')},
  async payBooking(id){const d=db();const b=d.bookings.find(b=>b.id===id&&b.client_id===d.session);if(!b)return fail('Booking not found.');b.status='paid';put();return wait(b)},
  async cancelBooking(id){const d=db();const b=d.bookings.find(b=>b.id===id&&b.client_id===d.session);if(!b||b.status!=='pending')return fail('Only pending requests can be cancelled.');b.status='cancelled';put();return wait(b)},
  async usage(){const m={};db().bookings.filter(b=>TAKEN.includes(b.status)&&b.placement).forEach(b=>b.episode_dates.forEach(dt=>{const k=dt+'|'+b.placement;m[k]=(m[k]||0)+1}));return wait(m)},
@@ -120,6 +130,8 @@ const Demo={
 /* ---------- Supabase backend ---------- */
 let sb=null;
 const ok=({data,error})=>{if(error)throw new Error(error.message);return data};
+async function fn(name,body){const{data,error}=await sb.functions.invoke(name,{body});
+ if(error){let m=error.message;try{const j=await error.context.json();m=j.error||m}catch(e){}throw new Error(m)}if(data&&data.error)throw new Error(data.error);return data}
 const Live={
  async current(){const{data:{session}}=await sb.auth.getSession();if(!session)return null;return ok(await sb.from('profiles').select('*').eq('id',session.user.id).single())},
  async signIn(email,password){ok(await sb.auth.signInWithPassword({email:String(email).trim(),password}));return Live.current()},
@@ -143,7 +155,12 @@ const Live={
  async updateMyBooking(id,patch){return ok(await sb.rpc('update_booking_creative',{bid:id,p_notes:patch.notes??null,p_assets:patch.assets??null}))},
  async requestRefund(id,reason){return ok(await sb.rpc('request_refund',{bid:id,p_reason:reason||''}))},
  async changePassword(pw){ok(await sb.auth.updateUser({password:pw}))},
- async payBooking(){throw new Error('Card payment opens here once Stripe is connected.')},
+ async payments(){const r=ok(await sb.from('settings').select('value').eq('key','payments').maybeSingle());return r?.value||{connected:false}},
+ async connectStripe(k){return fn('stripe-connect',{action:'connect',publishable_key:String(k.publishable_key||'').trim(),secret_key:String(k.secret_key||'').trim()})},
+ async disconnectStripe(){return fn('stripe-connect',{action:'disconnect'})},
+ async refundBooking(id){return fn('stripe-refund',{booking_id:id})},
+ async checkout(ids){const r=await fn('create-checkout',{booking_ids:ids,return_to:location.origin+location.pathname.replace(/[^/]*$/,'')});location.href=r.url;return new Promise(()=>{})},
+ async payBooking(id){return Live.checkout([id])},
  async usage(){const r=ok(await sb.rpc('slot_usage'));const m={};(r||[]).forEach(x=>{m[x.episode_date+'|'+x.placement]=Number(x.n)});return m},
  async clients(){return ok(await sb.from('profiles').select('*').eq('role','client').order('created_at',{ascending:false}))},
  async submitGuest(g){ok(await sb.from('guest_requests').insert({...g,status:'new'}));return g},

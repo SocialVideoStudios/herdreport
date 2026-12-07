@@ -169,7 +169,7 @@ async function submit(address){
  const b=$('hrcPay');b.disabled=true;b.textContent='Processing…';
  try{
   await load();
-  const ads=items.filter(isAd),hats=items.filter(it=>it.type==='hat');
+  const ads=items.filter(isAd),hats=items.filter(it=>it.type==='hat'),made=[];
   for(const it of ads){
    const base={notes:notes.trim(),creative_url:files.trim(),amount:price(it),placement:null,episode_dates:[],status:price(it)==null?'pending':'paid'};
    if(it.type==='slot')Object.assign(base,{package_id:'ads',kind:'ad',placement:it.slot,episode_dates:it.dates});
@@ -177,13 +177,17 @@ async function submit(address){
     if(p.kind==='presenting')Object.assign(base,{placement:'pre',episode_dates:presentDates(it.start)});
     if(p.kind==='spotlight')Object.assign(base,{sale_date:it.sale_date||null,location:it.location||''});
     if(p.kind==='merch'){base.sale_date=it.event||null;if(it.qty)base.notes=`Estimated hats: ${it.qty}\n`+base.notes}}
-   await H().API.createBooking(base);
+   made.push(await H().API.createBooking(base));
   }
   if(hats.length){
    const amt=hats.reduce((t,h)=>t+h.price*h.qty,0);
-   await H().API.createBooking({package_id:'store',kind:'store',placement:null,episode_dates:[],amount:amt,status:'paid',
-    notes:hats.map(h=>`${h.qty} × ${h.name} Signature Hat`).join('\n')+(address?`\nShip to: ${address}`:''),creative_url:''});
+   made.push(await H().API.createBooking({package_id:'store',kind:'store',placement:null,episode_dates:[],amount:amt,status:'paid',
+    notes:hats.map(h=>`${h.qty} × ${h.name} Signature Hat`).join('\n')+(address?`\nShip to: ${address}`:''),creative_url:''}));
   }
+  // Live site: send the customer to Stripe's secure payment page for the priced items.
+  if(H().LIVE){const due=made.filter(b=>b&&Number(b.amount)>0).map(b=>b.id);
+   if(due.length){const pay=await H().API.payments().catch(()=>({}));
+    if(pay.connected){items=[];notes='';files='';save();b.textContent='Opening secure checkout…';await H().API.checkout(due);return}}}
   const {sum,quotes}=totals();const nh=hats.reduce((t,h)=>t+h.qty,0),na=ads.length;
   items=[];notes='';files='';save();step='done';
   $('hrcTitle').textContent='Thank you';

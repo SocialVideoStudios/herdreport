@@ -1,0 +1,3 @@
+# Stripe calls this function directly, so it checks Stripe's signature instead of a login.
+[functions.stripe-webhook]
+verify_jwt = false

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24T17:18:10.324Z",
+  "updated": "2026-12-25T17:15:00.148Z",
   "platforms": {
     "instagram": {
       "followers": 24000,
@@ -7,23 +7,23 @@
       "updated": "2026-11-25T19:40:00.000Z"
     },
     "facebook": {
-      "followers": 9197,
-      "updated": "2026-12-24T17:18:10.324Z"
+      "followers": 9202,
+      "updated": "2026-12-25T17:15:00.148Z"
     },
     "youtube": {
       "subscribers": 5720,
-      "views": 84374,
-      "updated": "2026-12-24T17:18:10.324Z"
+      "views": 84796,
+      "updated": "2026-12-25T17:15:00.148Z"
     },
     "tiktok": {
-      "followers": 3905,
+      "followers": 3906,
       "likes": 23700,
-      "updated": "2026-12-24T17:18:10.324Z"
+      "updated": "2026-12-25T17:15:00.148Z"
     },
     "apple": {
       "rating": 4.9,
       "ratings": 16,
-      "updated": "2026-12-24T17:18:10.324Z"
+      "updated": "2026-12-25T17:15:00.148Z"
     },
     "spotify": {
       "rating": 5,
@@ -31,5 +31,5 @@
       "updated": "2026-11-25T19:40:00.000Z"
     }
   },
-  "totalFollowers": 42822
+  "totalFollowers": 42828
 }
